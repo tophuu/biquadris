@@ -1,0 +1,315 @@
+@startuml
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "Core Session" {
+  class BiquadrisApp {
+    +int run(int argc, char **argv)
+    +void printUsage() const
+  }
+
+  class GameSession {
+    +void start()
+    -SessionSnapshot snapshot()
+    -void setupCommands()
+  }
+
+  class TurnManager {
+    +int activePlayer() const
+    +int opponent() const
+    +void nextTurn()
+    +void onDropResult(DropSummary const &info)
+    +bool needsSpecialAction() const
+    +void resolveSpecial()
+  }
+
+  class Player {
+    +void beginTurn()
+    +void endTurn()
+    +bool move(Direction dir, unsigned steps)
+    +bool rotate(Rotation rot, unsigned times)
+    +DropSummary drop()
+    +bool force(BlockType type)
+    +void applyBlind()
+    +void applyHeavy()
+    +void setLevel(std::shared_ptr<LevelProfile> lvl)
+    +void levelUp()
+    +void levelDown()
+    +void enableSequence(SequenceSource source)
+    +void useRandom()
+    +void reset(bool keepHighScore = true)
+    +int levelValue() const
+    +bool isLost() const
+    +Block const *nextBlock() const
+    +Board &board()
+    +ScoreBoard &score()
+    +EffectPipeline &effects()
+  }
+
+  class Board {
+    +bool spawn(std::unique_ptr<Block> block)
+    +bool translate(Direction dir)
+    +bool rotate(Rotation rot)
+    +DropSummary hardDrop()
+    +bool softDrop(unsigned steps)
+    +void reset()
+    +bool lost() const
+    +void removeBlocks(std::vector<unsigned> const &ids)
+    +std::vector<std::string> render(bool blind) const
+    +void attachTracker(BlockLifecycleTracker *tracker)
+    +bool hasCurrent() const
+    +BlockType currentType() const
+  }
+
+  class ScoreBoard {
+    +void resetCurrent()
+    +void addLines(int level, int lines)
+    +void addBlockBonus(int spawnLevel)
+    +int current() const
+    +int high() const
+  }
+
+  class EffectPipeline {
+    +void push(std::unique_ptr<StatusEffect> eff)
+    +int onMove(Board &board)
+    +void onDrop(Board &board)
+    +void tickTurnBoundary()
+    +bool isBlind() const
+  }
+
+  class BlockLifecycleTracker {
+    +void recordSpawn(unsigned id, unsigned expiresAfter)
+    +void onAnotherDrop()
+    +std::vector<unsigned> expiredBlocks()
+  }
+
+  struct DropSummary {
+    +unsigned linesCleared
+    +std::vector<int> clearedBlockLevels
+    +bool lost
+    +BlockType placedType
+    +unsigned cellsPlaced
+  }
+
+  struct Cell {
+    +BlockType type
+    +int spawnLevel
+    +unsigned blockId
+  }
+
+  struct LifecycleTag {
+    +int spawnLevel
+    +unsigned expiryCounter
+    +unsigned id
+  }
+}
+
+BiquadrisApp "1" o-- "1" GameSession
+GameSession "1" o-- "1" TurnManager
+GameSession "1" o-- "2" Player
+Player "1" o-- "1" Board
+Player "1" o-- "1" ScoreBoard
+Player "1" o-- "1" EffectPipeline
+Player "1" o-- "1" BlockLifecycleTracker
+Board ..> DropSummary
+Board ..> Cell
+Board "1" ..> "0..1" BlockLifecycleTracker
+
+package "Blocks & Levels" {
+  class Block {
+    +BlockType type() const
+    +std::vector<Position> const &cells() const
+    +std::vector<Position> &mutableCells()
+    +LifecycleTag lifecycle() const
+    +void setLifecycle(LifecycleTag lc)
+    +void rotateCW()
+    +void rotateCCW()
+    +void shift(int dRow, int dCol)
+    +std::unique_ptr<Block> clone() const
+  }
+
+  class IBlock
+  class JBlock
+  class LBlock
+  class OBlock
+  class SBlock
+  class ZBlock
+  class TBlock
+  class StarBlock
+
+  Block <|-- IBlock
+  Block <|-- JBlock
+  Block <|-- LBlock
+  Block <|-- OBlock
+  Block <|-- SBlock
+  Block <|-- ZBlock
+  Block <|-- TBlock
+  Block <|-- StarBlock
+
+  class BlockQueue {
+    +bool ready() const
+    +Block *current() const
+    +std::unique_ptr<Block> take()
+    +void setCurrent(std::unique_ptr<Block> blk)
+    +void overrideNext(BlockType type)
+    +void refill()
+    +void setLevel(std::shared_ptr<LevelProfile> lvl)
+    +Block const *peekNext() const
+  }
+
+  class LevelProfile {
+    +int level() const
+    +std::unique_ptr<Block> nextBlock(int spawnLevel)
+    +bool isHeavy() const
+    +void onBlockPlaced(unsigned clearedRows)
+    +void enableSequence(SequenceSource source)
+    +void useRandom()
+    +bool shouldDropStar()
+    #BlockType pickType()
+    #unsigned expiryFor(BlockType) const
+  }
+
+  class Level0Profile
+  class Level1Profile
+  class Level2Profile
+  class Level3Profile
+  class Level4Profile
+
+  LevelProfile <|-- Level0Profile
+  LevelProfile <|-- Level1Profile
+  LevelProfile <|-- Level2Profile
+  LevelProfile <|-- Level3Profile
+  LevelProfile <|-- Level4Profile
+
+  class SequenceSource {
+    +bool load(std::string const &file)
+    +bool valid() const
+    +BlockType next()
+    +{static} std::optional<BlockType> parseType(std::string const &t)
+  }
+
+  BlockQueue "1" o-- "1" LevelProfile
+  LevelProfile "1" o-- "1" SequenceSource
+  Player "1" o-- "1" BlockQueue
+  Block ..> LifecycleTag
+}
+
+package "Special Actions" {
+  class StatusEffect {
+    +int onMove(Board &board)
+    +void onDrop(Board &board)
+    +bool isBlind() const
+    +bool isExpired() const
+  }
+
+  class BlindEffect {
+    +int onMove(Board &board)
+    +void onDrop(Board &board)
+    +bool isBlind() const
+    +bool isExpired() const
+  }
+
+  class HeavyEffect {
+    +int onMove(Board &board)
+    +void onDrop(Board &board)
+    +bool isExpired() const
+  }
+
+  StatusEffect <|-- BlindEffect
+  StatusEffect <|-- HeavyEffect
+
+  enum SpecialActionType {
+    Blind
+    Heavy
+    Force
+  }
+}
+
+EffectPipeline "1" o-- "*" StatusEffect
+
+package "Command Layer" {
+  class CommandProcessor {
+    +void registerCommand(std::string name, Exec exec)
+    +void addAlias(std::string alias, std::string target)
+    +void defineMacro(std::string name, std::vector<std::string> body)
+    +void setGuard(std::function<bool(std::string const &)> guard)
+    +bool executeLine(std::string line)
+    +void bindDefaultAliases()
+    -std::string resolve(std::string token) const
+  }
+}
+
+GameSession "1" o-- "1" CommandProcessor
+
+package "Presentation" {
+  struct SessionSnapshot {
+    +std::vector<std::string> boardA
+    +std::vector<std::string> boardB
+    +int levelA
+    +int levelB
+    +int scoreA
+    +int scoreB
+    +int highA
+    +int highB
+    +std::vector<std::string> nextA
+    +std::vector<std::string> nextB
+    +bool blindA
+    +bool blindB
+  }
+
+  class DisplayHub {
+    +void attach(DisplayObserver *observer)
+    +void detach(DisplayObserver *observer)
+    +void publish(SessionSnapshot const &snapshot)
+  }
+
+  class DisplayObserver {
+    +void update(SessionSnapshot const &snapshot)
+  }
+
+  class TextDisplay {
+    +void update(SessionSnapshot const &snap)
+  }
+
+  class GraphicsDisplay {
+    +void update(SessionSnapshot const &snap)
+  }
+}
+
+GameSession "1" o-- "1" DisplayHub
+GameSession "1" o-- "1" TextDisplay
+GameSession "1" o-- "1" GraphicsDisplay
+DisplayHub "1" o-- "*" DisplayObserver
+DisplayObserver <|-- TextDisplay
+DisplayObserver <|-- GraphicsDisplay
+DisplayHub ..> SessionSnapshot
+
+enum Direction {
+  Left
+  Right
+  Down
+}
+
+enum Rotation {
+  Clockwise
+  CounterClockwise
+}
+
+enum BlockType {
+  I
+  J
+  L
+  O
+  S
+  Z
+  T
+  Star
+}
+
+struct Position {
+  +int row
+  +int col
+}
+
+@enduml
+
